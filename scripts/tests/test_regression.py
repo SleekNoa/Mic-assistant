@@ -436,5 +436,50 @@ class TestAutomationModules(unittest.TestCase):
         self.assertEqual(result["target"], "rick roll")
 
 
+class TestVoiceCommandRouter(unittest.TestCase):
+    """Test voice command router for command vs dictation detection."""
+
+    def test_is_command_navigation(self):
+        """Test navigation commands are detected."""
+        from voice_command_router import is_command
+        self.assertTrue(is_command("go to youtube"))
+        self.assertTrue(is_command("open google"))
+        self.assertTrue(is_command("navigate to wikipedia"))
+
+    def test_is_command_action(self):
+        """Test action commands are detected."""
+        from voice_command_router import is_command
+        self.assertTrue(is_command("type hello"))
+        self.assertTrue(is_command("click"))
+        self.assertTrue(is_command("scroll down"))
+        self.assertTrue(is_command("volume up"))
+
+    def test_is_not_command_dictation(self):
+        """Test dictation is not detected as command."""
+        from voice_command_router import is_command
+        self.assertFalse(is_command("Hello world"))
+        self.assertFalse(is_command("The meeting is at 3pm"))
+        self.assertFalse(is_command("This is a test"))
+
+    def test_execute_voice_input_command_mode(self):
+        """Test execute_voice_input in command mode."""
+        from voice_command_router import execute_voice_input
+        result = execute_voice_input("go to youtube", command_mode=True)
+        self.assertEqual(result["mode"], "command")
+        self.assertIn("Navigation requested", result["result"])
+
+    def test_execute_voice_input_dictation_mode(self):
+        """Test execute_voice_input in dictation mode."""
+        from voice_command_router import execute_voice_input
+        result = execute_voice_input("Hello world", command_mode=False)
+        self.assertEqual(result["mode"], "dictation")
+
+    def test_execute_voice_input_dictation_auto_detected(self):
+        """Test dictation text auto-detected as non-command."""
+        from voice_command_router import execute_voice_input
+        result = execute_voice_input("The meeting is at 3pm", command_mode=True)
+        self.assertEqual(result["mode"], "dictation")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
