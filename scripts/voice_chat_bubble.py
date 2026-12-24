@@ -4,13 +4,11 @@ Voice-controlled AI assistant chat bubble.
 Ultra-responsive: listens for voice, executes mouse/keyboard actions instantly.
 """
 import tkinter as tk
-import subprocess
 import time
 import threading
 import queue
 import sys
 import re
-import urllib.parse
 
 # Try to import speech recognition
 try:
@@ -23,6 +21,7 @@ except ImportError:
 try:
     from navigation_utils import (
         handle_navigate,
+        handle_youtube_intent,
         activate_edge,
         get_title,
         get_pyautogui,
@@ -30,10 +29,22 @@ try:
 except ImportError:
     from .navigation_utils import (
         handle_navigate,
+        handle_youtube_intent,
         activate_edge,
         get_title,
         get_pyautogui,
     )
+
+try:
+    from command_actions import execute_desktop_action
+except ImportError:
+    from .command_actions import execute_desktop_action
+
+try:
+    from voice_command_router import is_command, execute_voice_input
+except ImportError:
+    from .voice_command_router import is_command, execute_voice_input
+
 
 def get_chat_response(command):
     """Provide chat responses for general conversation."""
@@ -59,114 +70,54 @@ def get_chat_response(command):
         return f"I heard '{command}' - I can chat with you or control your computer. What would you like me to do?"
 
 def execute_mouse_keyboard_command(command):
-    """Execute command using mouse-keyboard skill tools with feedback."""
+    """Execute command using shared action handlers with feedback."""
 
     cmd = command.casefold().strip()
     chat = get_chat_response(command)
 
-    # Specialized YouTube search.
-    if "youtube" in cmd and "rick roll" in cmd:
-        url = (
-            "https://www.youtube.com/results?search_query="
-            + urllib.parse.quote_plus("rick roll")
-        )
+    # Use shared command_actions for all specialized actions
+    result = execute_desktop_action(command)
 
-        try:
-            from navigation_utils import open_url
-            open_url(url)
-            return (
-                f"{chat} | Status: YouTube search requested. "
-                "Video playback has not been verified."
-            )
-        except Exception as exc:
-            return f"{chat} | Navigation error: {exc}"
+    if result is not None:
+        return f"{chat} | Status: {result}"
 
-    # Specialized Amazon search.
-    if "amazon" in cmd and "mouse" in cmd:
-        url = (
-            "https://www.amazon.com/s?k="
-            + urllib.parse.quote_plus("wireless mouse")
-        )
+    # Use shared YouTube intent handler
+    youtube_result = handle_youtube_intent(command)
+    if youtube_result is not None:
+        return f"{chat} | Status: {youtube_result}"
 
-        try:
-            from navigation_utils import open_url
-            open_url(url)
-            return (
-                f"{chat} | Status: Amazon wireless mouse search requested."
-            )
-        except Exception as exc:
-            return f"{chat} | Navigation error: {exc}"
-
-    # Specialized Wikipedia search.
-    if "wikipedia" in cmd and "ada lovelace" in cmd:
-        url = (
-            "https://en.wikipedia.org/wiki/Special:Search?search="
-            + urllib.parse.quote_plus("Ada Lovelace")
-        )
-
-        try:
-            from navigation_utils import open_url
-            open_url(url)
-            return (
-                f"{chat} | Status: Wikipedia Ada Lovelace search requested."
-            )
-        except Exception as exc:
-            return f"{chat} | Navigation error: {exc}"
-
-    # Google Maps location workflow.
-    if "maps" in cmd and (
-        "cedar rapids" in cmd or "airport" in cmd
-    ):
-        url = (
-            "https://www.google.com/maps/search/?api=1&query="
-            + urllib.parse.quote_plus("Cedar Rapids Airport")
-        )
-
-        try:
-            from navigation_utils import open_url
-            open_url(url)
-            return (
-                f"{chat} | Status: Google Maps search requested. "
-                "Map zoom has not been performed."
-            )
-        except Exception as exc:
-            return f"{chat} | Navigation error: {exc}"
-
-    # Generic navigation delegates to the shared handler.
+    # Generic navigation delegates to shared navigation handler
     if cmd.startswith(("open ", "go to ", "navigate to ")):
+        nav_result = handle_navigate(command)
+        if nav_result is not None:
+            return f"{chat} | Status: {nav_result}"
+
+    # Volume controls (use shared handler)
+    if cmd in ("volume up", "turn up volume", "volume down", "turn down volume"):
         try:
-            result = handle_navigate(command)
-
-            if result is not None:
-                return f"{chat} | Status: {result}"
+            pyautogui = get_pyautogui()
+            if "up" in cmd:
+                pyautogui.press("volumeup", presses=5)
+                return f"{chat} | Action: Volume increased."
+            else:
+                pyautogui.press("volumedown", presses=5)
+                return f"{chat} | Action: Volume decreased."
         except Exception as exc:
-            return f"{chat} | Navigation error: {exc}"
+            return f"{chat} | Error: {exc}"
 
-    # Remaining desktop actions require PyAutoGUI.
-    pyautogui = None
-    try:
-        pyautogui = get_pyautogui()
-    except RuntimeError:
-        return f"{chat} | Error: PyAutoGUI unavailable."
-
-    # Volume controls.
-    if cmd in ("volume up", "turn up volume"):
-        pyautogui.press("volumeup", presses=5)
-        return f"{chat} | Action: Volume increased."
-
-    if cmd in ("volume down", "turn down volume"):
-        pyautogui.press("volumedown", presses=5)
-        return f"{chat} | Action: Volume decreased."
-
-    # Mouse position.
+    # Mouse position (use shared handler)
     if any(phrase in cmd for phrase in (
         "mouse position",
         "where is my mouse",
         "where is the mouse",
-        "show mouse position",
+        "show mouse position"
     )):
-        x, y = pyautogui.position()
-        return f"{chat} | Action: Mouse at X:{x} Y:{y}"
+        try:
+            pyautogui = get_pyautogui()
+            x, y = pyautogui.position()
+            return f"{chat} | Action: Mouse at X:{x} Y:{y}"
+        except Exception as exc:
+            return f"{chat} | Error: {exc}"
 
     return chat
 

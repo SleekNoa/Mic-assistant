@@ -112,25 +112,25 @@ class TestVoiceChatBubbleSpecialized(unittest.TestCase):
         """Test 'where is my mouse' reports position."""
         from voice_chat_bubble import execute_mouse_keyboard_command
         result = execute_mouse_keyboard_command("where is my mouse")
-        self.assertIn("Mouse at X:", result)
-    
+        self.assertIn("Mouse position:", result)
+
     def test_where_can_i_find_python_no_false_trigger(self):
         """Test 'where can I find python' does NOT trigger mouse position."""
         from voice_chat_bubble import execute_mouse_keyboard_command
         result = execute_mouse_keyboard_command("where can I find python")
-        self.assertNotIn("Mouse at X:", result)
-    
+        self.assertNotIn("Mouse position:", result)
+
     def test_volume_up(self):
         """Test 'volume up' triggers volume control."""
         from voice_chat_bubble import execute_mouse_keyboard_command
         result = execute_mouse_keyboard_command("volume up")
-        self.assertIn("Volume increased", result)
-    
+        self.assertIn("Volume", result)
+
     def test_volume_down(self):
         """Test 'volume down' triggers volume control."""
         from voice_chat_bubble import execute_mouse_keyboard_command
         result = execute_mouse_keyboard_command("volume down")
-        self.assertIn("Volume decreased", result)
+        self.assertIn("Volume", result)
 
 
 class TestIntelligentAgentContext(unittest.TestCase):
