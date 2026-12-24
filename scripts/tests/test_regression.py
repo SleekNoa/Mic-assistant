@@ -304,5 +304,78 @@ class TestVoiceControlCommands(unittest.TestCase):
         self.assertTrue(result)
 
 
+class TestAutomationModules(unittest.TestCase):
+    """Test the new automation modules."""
+
+    def test_keyboard_controller_initialization(self):
+        """Test KeyboardController can be initialized."""
+        from automation.keyboard_controller import KeyboardController
+        kb = KeyboardController()
+        self.assertIsNotNone(kb)
+
+    def test_keyboard_controller_type_text(self):
+        """Test KeyboardController.type_text returns correct dict."""
+        from automation.keyboard_controller import KeyboardController
+        kb = KeyboardController()
+        result = kb.type_text("hello")
+        self.assertEqual(result["status"], "requested")
+        self.assertEqual(result["action"], "typing")
+        self.assertEqual(result["text"], "hello")
+
+    def test_keyboard_controller_press_key(self):
+        """Test KeyboardController.press_key returns correct dict."""
+        from automation.keyboard_controller import KeyboardController
+        kb = KeyboardController()
+        result = kb.press_key("enter")
+        self.assertEqual(result["status"], "requested")
+        self.assertEqual(result["key"], "enter")
+
+    def test_mouse_controller_initialization(self):
+        """Test MouseController can be initialized."""
+        from automation.mouse_controller import MouseController
+        mouse = MouseController()
+        self.assertIsNotNone(mouse)
+
+    def test_mouse_controller_get_position(self):
+        """Test MouseController.get_position returns valid coords."""
+        from automation.mouse_controller import MouseController
+        mouse = MouseController()
+        x, y = mouse.get_position()
+        self.assertIsInstance(x, int)
+        self.assertIsInstance(y, int)
+        self.assertGreaterEqual(x, 0)
+        self.assertGreaterEqual(y, 0)
+
+    def test_mouse_controller_get_screen_size(self):
+        """Test MouseController returns valid screen size."""
+        from automation.mouse_controller import MouseController
+        mouse = MouseController()
+        w, h = mouse._get_screen_size()
+        self.assertGreater(w, 0)
+        self.assertGreater(h, 0)
+
+    def test_screen_observer_initialization(self):
+        """Test ScreenObserver can be initialized."""
+        from automation.screen_observer import ScreenObserver
+        observer = ScreenObserver()
+        self.assertIsNotNone(observer)
+
+    def test_screen_observer_get_screen_size(self):
+        """Test ScreenObserver returns valid screen size."""
+        from automation.screen_observer import ScreenObserver
+        observer = ScreenObserver()
+        w, h = observer.get_screen_size()
+        self.assertGreater(w, 0)
+        self.assertGreater(h, 0)
+
+    def test_screen_observer_get_active_window(self):
+        """Test ScreenObserver returns active window info."""
+        from automation.screen_observer import ScreenObserver
+        observer = ScreenObserver()
+        window = observer.get_active_window()
+        self.assertEqual(window["status"], "success")
+        self.assertIn("title", window)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
