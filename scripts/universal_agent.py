@@ -6,8 +6,6 @@ Designed for MCP integration and form filling
 import tkinter as tk
 import subprocess
 import time
-import win32gui
-import win32con
 import threading
 import queue
 import re
@@ -16,10 +14,30 @@ import os
 
 try:
     import pyautogui
+except ImportError:
+    pyautogui = None
+
+try:
     import speech_recognition as sr
     VOICE_AVAILABLE = True
 except ImportError:
+    sr = None
     VOICE_AVAILABLE = False
+
+try:
+    from navigation_utils import (
+        handle_navigate as _shared_handle_navigate,
+        activate_edge,
+        activate_window,
+        get_title,
+    )
+except ImportError:
+    from .navigation_utils import (
+        handle_navigate as _shared_handle_navigate,
+        activate_edge,
+        activate_window,
+        get_title,
+    )
 
 # Universal command registry - plugins can add to this
 COMMAND_REGISTRY = {}
@@ -28,144 +46,70 @@ def register_command(pattern, handler, description=""):
     """Register a command handler - plugins use this"""
     COMMAND_REGISTRY[pattern] = {"handler": handler, "description": description}
 
-def get_title():
-    return win32gui.GetWindowText(win32gui.GetForegroundWindow()).encode('ascii', 'ignore').decode('ascii')
-
-def activate_edge():
-    def enum_callback(hwnd, hwnds):
-        if win32gui.IsWindowVisible(hwnd):
-            title = win32gui.GetWindowText(hwnd)
-            if 'edge' in title.lower():
-                hwnds.append(hwnd)
-    hwnds = []
-    win32gui.EnumWindows(enum_callback, hwnds)
-    if hwnds:
-        win32gui.ShowWindow(hwnds[0], win32con.SW_RESTORE)
-        win32gui.SetForegroundWindow(hwnds[0])
-        return True
-    return False
-
-def activate_window(app_name):
-    """Activate any window by name"""
-    def enum_callback(hwnd, hwnds):
-        if win32gui.IsWindowVisible(hwnd):
-            title = win32gui.GetWindowText(hwnd)
-            if app_name.lower() in title.lower():
-                hwnds.append(hwnd)
-    hwnds = []
-    win32gui.EnumWindows(enum_callback, hwnds)
-    if hwnds:
-        win32gui.ShowWindow(hwnds[0], win32con.SW_RESTORE)
-        win32gui.SetForegroundWindow(hwnds[0])
-        return True
-    return False
-
 # === Universal Handlers ===
 
 def handle_navigate(command):
     """Handle explicit navigation commands for Windows apps and websites."""
+    result = _shared_handle_navigate(command)
+    if result is None:
+        return "Please specify an application or website."
+    return result
 
-    match = re.match(
-        r"^\s*(?:go to|open|navigate to)\s+(.+?)\s*$",
-        command.strip().lower()
+def handle_type(command):
+    """Type the original text while preserving capitalization."""
+
+    if pyautogui is None:
+        return "Error: PyAutoGUI is unavailable."
+
+    match = re.search(
+        r"^\s*(?:please\s+)?(?:type|write)\s+(.+)$",
+        command,
+        flags=re.IGNORECASE,
     )
 
     if not match:
-        return None
+        return "What would you like me to type?"
 
-    target = match.group(1).strip().rstrip(" .!?")
+    text_to_type = match.group(1).strip()
 
-    apps = {
-        "ms paint": "mspaint",
-        "paint": "mspaint",
-        "notepad": "notepad",
-        "calculator": "calc",
-        "cmd": "cmd",
-        "command prompt": "cmd",
-        "terminal": "wt",
-        "file explorer": "explorer",
-        "control panel": "control",
-    }
+    pyautogui.write(text_to_type, interval=0.02)
 
-    websites = {
-        "youtube": "https://www.youtube.com",
-        "google maps": "https://maps.google.com",
-        "maps": "https://maps.google.com",
-        "google": "https://www.google.com",
-        "wikipedia": "https://www.wikipedia.org",
-        "amazon": "https://www.amazon.com",
-        "instagram": "https://www.instagram.com",
-        "facebook": "https://www.facebook.com",
-        "twitter": "https://x.com",
-        "x": "https://x.com",
-        "linkedin": "https://www.linkedin.com",
-        "github": "https://github.com",
-        "reddit": "https://www.reddit.com",
-        "netflix": "https://www.netflix.com",
-        "spotify": "https://open.spotify.com",
-    }
-
-    # Exact application matching prevents accidental partial matches.
-    if target in apps:
-        try:
-            subprocess.Popen([apps[target]], shell=False)
-            return f"Opened {target}."
-        except Exception as e:
-            return f"Could not open {target}: {e}"
-
-    # Exact website matching prevents incorrect URL construction.
-    if target in websites:
-        try:
-            activate_edge()
-            time.sleep(0.5)
-            pyautogui.hotkey("ctrl", "t")
-            time.sleep(0.3)
-            pyautogui.write(websites[target], interval=0.01)
-            pyautogui.press("enter")
-
-            return f"Navigation requested: {target}."
-
-        except Exception as e:
-            return f"Could not navigate to {target}: {e}"
-
-    return (
-        f"I don't recognize '{target}'. "
-        "Try YouTube, Google, Google Maps, Wikipedia, "
-        "Amazon, GitHub, MS Paint, or Notepad."
-    )
-
-def handle_type(command):
-    """Universal typing handler"""
-    match = re.search(r'(?:type|write)\s+(.+)', command.lower())
-    if match:
-        text = match.group(1).strip()
-        pyautogui.write(text, interval=0.02)
-        return f"Typed: '{text}'"
-    return "What would you like me to type?"
+    return f"Typed: '{text_to_type}'"
 
 def handle_click(command):
-    """Universal click handler"""
-    if 'right' in command:
-        pyautogui.click(button='right')
-        return "Right clicked"
-    elif 'double' in command:
+    """Click handler with button type detection."""
+    if pyautogui is None:
+        return "Error: PyAutoGUI is unavailable."
+
+    cmd = command.casefold()
+
+    if "right" in cmd:
+        pyautogui.click(button="right")
+        return "Right-click requested."
+
+    if "double" in cmd:
         pyautogui.doubleClick()
-        return "Double clicked"
-    else:
-        pyautogui.click()
-        return "Clicked"
+        return "Double-click requested."
+
+    pyautogui.click()
+    return "Click requested."
 
 def handle_scroll(command):
-    """Universal scroll handler"""
-    if 'down' in command:
+    """Scroll handler with direction detection."""
+    if pyautogui is None:
+        return "Error: PyAutoGUI is unavailable."
+
+    cmd = command.casefold()
+
+    if "down" in cmd:
         pyautogui.scroll(-300)
-        return "Scrolled down"
-    elif 'up' in command:
+        return "Scroll down requested."
+
+    if "up" in cmd:
         pyautogui.scroll(300)
-        return "Scrolled up"
-    else:
-        pyautogui.scroll(-300)
-        return "Scrolled"
+        return "Scroll up requested."
+
+    return "Please specify scroll up or scroll down."
 
 # Register universal handlers
 register_command('go to', handle_navigate, "Navigate to website or open app")
@@ -196,32 +140,57 @@ def load_mcp_plugins():
 # === Main Agent ===
 
 def execute_command(command):
-    """Execute command using registry - universal dispatcher"""
-    cmd_lower = command.lower()
-    
-    # Chat responses first
-    if 'hello' in cmd_lower or 'hi' in cmd_lower:
-        return "Hello! I'm your universal AI agent. I can open any app, navigate to any website, type, click, scroll, and fill forms. What would you like?"
-    
-    if 'help' in cmd_lower or 'what can you do' in cmd_lower:
-        return f"I can help with: navigation, typing, clicking, scrolling. Registered commands: {list(COMMAND_REGISTRY.keys())}"
-    
-    # Check registry
+    """Central dispatcher for registered and built-in commands."""
+
+    original = command.strip()
+    cmd = original.casefold()
+
+    if not original:
+        return "Please say or enter a command."
+
+    if re.search(r"\b(hello|hi)\b", cmd):
+        return (
+            "Hello! I'm your universal AI agent. "
+            "I can navigate, type, click, scroll, and use registered plugins."
+        )
+
+    if "help" in cmd or "what can you do" in cmd:
+        return (
+            "Available capabilities: navigation, typing, clicking, "
+            "scrolling, and registered plugins. "
+            f"Registered commands: {list(COMMAND_REGISTRY.keys())}"
+        )
+
+    # Preserve plugin registry behavior.
     for pattern, entry in COMMAND_REGISTRY.items():
-        if pattern in cmd_lower:
-            return entry["handler"](command)
-    
-    # Try to extract action from natural language
-    if 'scroll' in cmd_lower:
-        return handle_scroll(command)
-    if 'click' in cmd_lower:
-        return handle_click(command)
-    if 'type' in cmd_lower:
-        return handle_type(command)
-    if 'go to' in cmd_lower or 'open' in cmd_lower:
-        return handle_navigate(command)
-    
-    return f"I heard '{command}'. Try 'go to youtube', 'type hello', 'scroll down', or 'click'."
+        if re.search(
+            r"^\s*" + re.escape(pattern) + r"\b",
+            original,
+            flags=re.IGNORECASE,
+        ):
+            result = entry["handler"](original)
+
+            # A handler can decline a command by returning None.
+            if result is not None:
+                return result
+
+    # Fallback handlers.
+    if re.search(r"^\s*(?:go to|open|navigate to)\b", original, re.I):
+        return handle_navigate(original)
+
+    if re.search(r"^\s*(?:type|write)\b", original, re.I):
+        return handle_type(original)
+
+    if "scroll" in cmd:
+        return handle_scroll(original)
+
+    if "click" in cmd or "tap" in cmd:
+        return handle_click(original)
+
+    return (
+        f"I heard '{original}'. Try 'go to youtube', "
+        "'type Hello World', 'scroll down', or 'click'."
+    )
 
 class UniversalAgent:
     def __init__(self):
@@ -283,18 +252,43 @@ class UniversalAgent:
             threading.Thread(target=self.listen_voice, daemon=True).start()
     
     def listen_voice(self):
+        if sr is None:
+            self.command_queue.put("SYSTEM ERROR: SpeechRecognition unavailable")
+            return
+
         recognizer = sr.Recognizer()
-        while self.listening:
-            try:
-                with sr.Microphone() as source:
-                    recognizer.adjust_for_ambient_noise(source, duration=0.3)
-                    audio = recognizer.listen(source, timeout=2, phrase_time_limit=8)
-                    command = recognizer.recognize_google(audio)
-                    self.command_queue.put(command)
-            except Exception as e:
-                # Keep listening on errors
-                pass
-            time.sleep(0.05)
+
+        try:
+            with sr.Microphone() as source:
+                recognizer.adjust_for_ambient_noise(source, duration=0.5)
+
+                while self.listening:
+                    try:
+                        audio = recognizer.listen(
+                            source,
+                            timeout=2,
+                            phrase_time_limit=8,
+                        )
+
+                        command = recognizer.recognize_google(audio)
+                        self.command_queue.put(command)
+
+                    except sr.WaitTimeoutError:
+                        continue
+
+                    except sr.UnknownValueError:
+                        self.command_queue.put("Error: Could not understand audio")
+
+                    except sr.RequestError as exc:
+                        self.command_queue.put(f"SYSTEM ERROR: Speech recognition: {exc}")
+                        time.sleep(2)
+
+        except Exception as exc:
+            self.command_queue.put(f"SYSTEM ERROR: Microphone: {exc}")
+
+        if self.listening:
+            self.listening = False
+            self.voice_btn.config(bg='#505050')
     
     def test_cmd(self):
         """Test with sample command"""
@@ -304,13 +298,24 @@ class UniversalAgent:
         try:
             while True:
                 command = self.command_queue.get_nowait()
+
+                # Handle system errors before automation
+                if command.startswith("SYSTEM ERROR:"):
+                    self.status_var.set("Voice recognition error")
+                    self.response_var.set(command)
+                    continue
+
+                if command == "Error: Could not understand audio":
+                    self.status_var.set("Audio not understood")
+                    continue
+
                 self.status_var.set(f"Heard: {command}")
                 self.response_var.set("Executing...")
                 try:
                     result = execute_command(command)
                     self.response_var.set(result)
                 except Exception as e:
-                    self.response_var.set(f"Error: {e}")
+                    self.response_var.set(f"Execution error: {type(e).__name__}: {e}")
         except queue.Empty:
             pass
         self.root.after(100, self.check_queue)

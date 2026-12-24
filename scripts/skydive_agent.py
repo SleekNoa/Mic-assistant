@@ -3,43 +3,43 @@
 Skydive-style system with proper feedback loop.
 OBSERVE → INTERPRET → PLAN → EXECUTE → OBSERVE → VERIFY → REPEAT
 """
-import pyautogui
-import subprocess
 import time
-import win32gui
-import win32con
 import threading
 import queue
 import sys
 
 try:
+    import pyautogui
+except ImportError:
+    pyautogui = None
+
+try:
     import speech_recognition as sr
     VOICE_AVAILABLE = True
 except ImportError:
+    sr = None
     VOICE_AVAILABLE = False
 
-def get_title():
-    return win32gui.GetWindowText(win32gui.GetForegroundWindow()).encode('ascii', 'ignore').decode('ascii')
+try:
+    from navigation_utils import (
+        activate_edge,
+        get_title,
+        open_url,
+        handle_navigate,
+    )
+except ImportError:
+    from .navigation_utils import (
+        activate_edge,
+        get_title,
+        open_url,
+        handle_navigate,
+    )
 
-def get_mouse_pos():
-    return pyautogui.position()
+try:
+    from command_actions import execute_desktop_action
+except ImportError:
+    from .command_actions import execute_desktop_action
 
-def get_screen_size():
-    return pyautogui.size()
-
-def activate_edge():
-    def enum_callback(hwnd, hwnds):
-        if win32gui.IsWindowVisible(hwnd):
-            title = win32gui.GetWindowText(hwnd)
-            if 'edge' in title.lower():
-                hwnds.append(hwnd)
-    hwnds = []
-    win32gui.EnumWindows(enum_callback, hwnds)
-    if hwnds:
-        win32gui.ShowWindow(hwnds[0], win32con.SW_RESTORE)
-        win32gui.SetForegroundWindow(hwnds[0])
-        return True
-    return False
 
 class SkydiveAgent:
     def __init__(self):
@@ -51,146 +51,264 @@ class SkydiveAgent:
     def observe(self):
         """OBSERVE: Get current screen state."""
         title = get_title()
-        mouse_pos = get_mouse_pos()
-        screen_size = get_screen_size()
+        mouse_pos = pyautogui.position() if pyautogui else (0, 0)
+        screen_size = pyautogui.size() if pyautogui else (1920, 1200)
         
         self.current_state = {
-            'window_title': title,
-            'mouse_x': mouse_pos.x,
-            'mouse_y': mouse_pos.y,
-            'screen_width': screen_size.width,
-            'screen_height': screen_size.height,
-            'is_edge': 'edge' in title.lower(),
-            'is_youtube': 'youtube' in title.lower(),
-            'is_maps': 'maps' in title.lower(),
-            'is_wikipedia': 'wikipedia' in title.lower()
+            "window_title": title,
+            "mouse_x": mouse_pos[0] if isinstance(mouse_pos, tuple) else mouse_pos.x,
+            "mouse_y": mouse_pos[1] if isinstance(mouse_pos, tuple) else mouse_pos.y,
+            "screen_width": screen_size[0] if isinstance(screen_size, tuple) else screen_size.width,
+            "screen_height": screen_size[1] if isinstance(screen_size, tuple) else screen_size.height,
+            "is_edge": "edge" in title.lower(),
+            "is_youtube": "youtube" in title.lower(),
+            "is_maps": "maps" in title.lower(),
+            "is_wikipedia": "wikipedia" in title.lower()
         }
         return self.current_state
     
     def interpret(self, goal):
-        """INTERPRET: Understand the goal and create plan."""
-        self.goal = goal.lower()
+        """Interpret a goal and construct a supported execution plan."""
+
+        from urllib.parse import quote_plus
+
+        self.goal = goal.strip().casefold()
         self.plan = []
-        
-        # Google Maps workflow
-        if 'maps' in self.goal and 'cedar rapids' in self.goal:
+        self.step = 0
+
+        if not self.goal:
+            return []
+
+        # Google Maps: Cedar Rapids Airport.
+        if "maps" in self.goal and (
+            "cedar rapids" in self.goal or "airport" in self.goal
+        ):
+            url = (
+                "https://www.google.com/maps/search/?api=1&query="
+                + quote_plus("Cedar Rapids Airport")
+            )
+
             self.plan = [
-                {'action': 'activate_edge', 'params': {}},
-                {'action': 'new_tab', 'params': {}},
-                {'action': 'navigate', 'params': {'url': 'https://www.google.com/maps'}},
-                {'action': 'wait', 'params': {'seconds': 4}},
-                {'action': 'click', 'params': {'x': 960, 'y': 150}},  # Search box
-                {'action': 'type', 'params': {'text': 'Cedar Rapids Airport'}},
-                {'action': 'press', 'params': {'key': 'enter'}},
-                {'action': 'wait', 'params': {'seconds': 4}},
-                {'action': 'verify', 'params': {'expected': 'maps'}},
-                {'action': 'map_zoom', 'params': {'times': 5}}  # MAP zoom, not browser
+                {"action": "activate_edge", "params": {}},
+                {"action": "navigate", "params": {"url": url}},
+                {"action": "wait", "params": {"seconds": 4}},
+                {"action": "verify", "params": {"expected": "maps"}},
             ]
-        
-        # YouTube workflow
-        elif 'youtube' in self.goal and 'rick roll' in self.goal:
+
+        # YouTube: Rick Roll.
+        elif "youtube" in self.goal and "rick roll" in self.goal:
+            url = (
+                "https://www.youtube.com/results?search_query="
+                + quote_plus("rick roll")
+            )
+
             self.plan = [
-                {'action': 'activate_edge', 'params': {}},
-                {'action': 'new_tab', 'params': {}},
-                {'action': 'navigate', 'params': {'url': 'https://www.youtube.com/results?search_query=rick+roll'}},
-                {'action': 'wait', 'params': {'seconds': 4}},
-                {'action': 'click', 'params': {'x': 960, 'y': 220}},  # Thumbnail, NOT center
-                {'action': 'wait', 'params': {'seconds': 5}},
-                {'action': 'verify', 'params': {'expected': 'youtube'}},
-                {'action': 'verify_playback', 'params': {'seconds': 7}}  # Verify video plays
+                {"action": "activate_edge", "params": {}},
+                {"action": "navigate", "params": {"url": url}},
+                {"action": "wait", "params": {"seconds": 4}},
+                {"action": "verify", "params": {"expected": "youtube"}},
             ]
-        
-        # Wikipedia workflow - USE SEARCH INTERFACE
-        elif 'wikipedia' in self.goal and 'ada lovelace' in self.goal:
+
+        # Wikipedia: Ada Lovelace.
+        elif "wikipedia" in self.goal and "ada lovelace" in self.goal:
+            url = (
+                "https://en.wikipedia.org/wiki/Special:Search?search="
+                + quote_plus("Ada Lovelace")
+            )
+
             self.plan = [
-                {'action': 'activate_edge', 'params': {}},
-                {'action': 'new_tab', 'params': {}},
-                {'action': 'navigate', 'params': {'url': 'https://www.wikipedia.org'}},  # HOME PAGE
-                {'action': 'wait', 'params': {'seconds': 4}},
-                {'action': 'click', 'params': {'x': 960, 'y': 280}},  # Search INPUT
-                {'action': 'type', 'params': {'text': 'Ada Lovelace'}},
-                {'action': 'click', 'params': {'x': 960, 'y': 350}},  # Search BUTTON
-                {'action': 'wait', 'params': {'seconds': 4}},
-                {'action': 'click', 'params': {'x': 960, 'y': 320}},  # First result
-                {'action': 'wait', 'params': {'seconds': 3}},
-                {'action': 'verify', 'params': {'expected': 'ada lovelace'}}
+                {"action": "activate_edge", "params": {}},
+                {"action": "navigate", "params": {"url": url}},
+                {"action": "wait", "params": {"seconds": 4}},
+                {"action": "verify", "params": {"expected": "ada lovelace"}},
             ]
-        
+
+        # Generic navigation.
+        elif self.goal.startswith(("open ", "go to ", "navigate to ")):
+            self.plan = [
+                {"action": "navigate_command", "params": {"command": goal}},
+            ]
+
         return self.plan
     
     def execute_step(self, step):
-        """EXECUTE: Perform one action."""
-        action = step['action']
-        params = step['params']
-        
-        if action == 'activate_edge':
-            return "Activated Edge" if activate_edge() else "Edge not found"
-        
-        elif action == 'new_tab':
-            pyautogui.hotkey('ctrl', 't')
-            return "New tab opened"
-        
-        elif action == 'navigate':
-            pyautogui.write(params['url'], interval=0.01)
-            pyautogui.press('enter')
-            return f"Navigated to {params['url']}"
-        
-        elif action == 'wait':
-            time.sleep(params['seconds'])
-            return f"Waited {params['seconds']}s"
-        
-        elif action == 'click':
-            pyautogui.click(params['x'], params['y'])
-            return f"Clicked ({params['x']}, {params['y']})"
-        
-        elif action == 'type':
-            pyautogui.write(params['text'], interval=0.02)
-            return f"Typed: {params['text']}"
-        
-        elif action == 'press':
-            pyautogui.press(params['key'])
-            return f"Pressed {params['key']}"
-        
-        elif action == 'map_zoom':
-            # MAP zoom - click bottom-right +/- buttons
-            for i in range(params['times']):
-                pyautogui.click(1870, 1100)
-                time.sleep(1)
-            return f"Map zoomed {params['times']} times"
-        
-        elif action == 'verify':
-            title = get_title()
-            if params['expected'] in title.lower():
-                return f"Verified: {params['expected']} found"
+        """Execute one planned action with error reporting."""
+
+        action = step["action"]
+        params = step.get("params", {})
+
+        try:
+            if action == "activate_edge":
+                return (
+                    "Activated Edge"
+                    if activate_edge()
+                    else "ERROR: Edge activation failed"
+                )
+
+            elif action == "new_tab":
+                if pyautogui is None:
+                    return "ERROR: PyAutoGUI unavailable"
+                pyautogui.hotkey("ctrl", "t")
+                return "New tab requested"
+
+            elif action == "navigate":
+                open_url(params["url"])
+                return "Navigation requested"
+
+            elif action == "navigate_command":
+                result = handle_navigate(params["command"])
+
+                if result is None or result.startswith("I don't recognize"):
+                    return f"ERROR: {result or 'Unsupported navigation command'}"
+
+                if result.startswith("Could not"):
+                    return f"ERROR: {result}"
+
+                return result
+
+            elif action == "wait":
+                seconds = max(0, min(float(params["seconds"]), 30))
+                time.sleep(seconds)
+                return f"Waited {seconds} seconds"
+
+            elif action == "click":
+                x = int(params["x"])
+                y = int(params["y"])
+                width, height = pyautogui.size() if pyautogui else (1920, 1200)
+
+                if not (0 <= x < width and 0 <= y < height):
+                    return "ERROR: Click coordinates outside screen bounds"
+
+                pyautogui.click(x, y)
+                return f"Click requested at ({x}, {y})"
+
+            elif action == "type":
+                if pyautogui is None:
+                    return "ERROR: PyAutoGUI unavailable"
+                pyautogui.write(params["text"], interval=0.02)
+                return "Typing requested"
+
+            elif action == "press":
+                if pyautogui is None:
+                    return "ERROR: PyAutoGUI unavailable"
+                pyautogui.press(params["key"])
+                return f"Key press requested: {params['key']}"
+
+            elif action == "map_zoom":
+                if pyautogui is None:
+                    return "ERROR: PyAutoGUI unavailable"
+                width, height = pyautogui.size()
+                times = max(0, min(int(params["times"]), 10))
+
+                # Approximate relative location of the Maps zoom control.
+                x = int(width * 0.974)
+                y = int(height * 0.917)
+
+                for _ in range(times):
+                    pyautogui.click(x, y)
+                    time.sleep(0.5)
+
+                return (
+                    "Map zoom clicks requested. "
+                    "Visual zoom confirmation is still required."
+                )
+
+            elif action == "verify":
+                title = get_title().casefold()
+                expected = params["expected"].casefold()
+
+                if expected in title:
+                    return f"Verified window title contains '{expected}'"
+
+                return (
+                    f"WARNING: Expected '{expected}' in window title; "
+                    f"actual title: '{get_title()}'"
+                )
+
+            elif action == "verify_playback":
+                return (
+                    "NOT VERIFIED: Window title cannot prove that "
+                    "a video is playing."
+                )
+
             else:
-                return f"Warning: Expected '{params['expected']}', got '{title}'"
-        
-        elif action == 'verify_playback':
-            # Verify video is playing without clicking
-            title = get_title()
-            time.sleep(params['seconds'])
-            new_title = get_title()
-            if 'youtube' in new_title.lower():
-                return "Playback verified - video playing"
-            else:
-                return "Playback may have stopped"
-        
-        return f"Executed: {action}"
+                return f"ERROR: Unsupported action '{action}'"
+
+        except Exception as exc:
+            return f"ERROR: {type(exc).__name__}: {exc}"
     
     def run_plan(self):
-        """Run complete plan with feedback."""
+        """Execute the plan and stop when a step fails."""
+
         results = []
+
+        if not self.plan:
+            print("[PLAN] No supported plan. Nothing executed.")
+            return results
+
         for i, step in enumerate(self.plan):
-            print(f"[STEP {i+1}/{len(self.plan)}] {step['action']}")
+            print(
+                f"[STEP {i + 1}/{len(self.plan)}] "
+                f"{step['action']}"
+            )
+
             result = self.execute_step(step)
             results.append(result)
+
             print(f"[RESULT] {result}")
-            
-            # OBSERVE after each step
-            state = self.observe()
-            print(f"[STATE] {state['window_title']}")
-        
+
+            self.observe()
+
+            if result.startswith(("ERROR:", "WARNING:", "NOT VERIFIED:")):
+                print("[STOP] Execution halted because the step was not verified.")
+                break
+
         return results
+    
+    def process_command(self, command):
+        """Process a command through the Skydive feedback loop."""
+
+        print(f"\n[COMMAND] {command}")
+
+        # OBSERVE
+        state = self.observe()
+        print(f"[OBSERVE] Window: {state['window_title']}")
+
+        # INTERPRET / PLAN
+        plan = self.interpret(command)
+        print(f"[PLAN] {len(plan)} steps planned")
+
+        if not plan:
+            print("[UNSUPPORTED] No execution plan was generated.")
+            return {
+                "status": "unsupported",
+                "command": command,
+                "results": [],
+            }
+
+        # EXECUTE / VERIFY
+        results = self.run_plan()
+
+        # FINAL OBSERVE
+        final_state = self.observe()
+        print(f"[FINAL] {final_state['window_title']}")
+
+        failed = any(
+            item.startswith(("ERROR:", "WARNING:", "NOT VERIFIED:"))
+            for item in results
+        )
+
+        status = "incomplete" if failed else "requested"
+
+        print(f"[STATUS] {status}\n")
+
+        return {
+            "status": status,
+            "command": command,
+            "results": results,
+            "final_state": final_state,
+        }
+
 
 class VoiceAssistant:
     def __init__(self):
@@ -198,9 +316,9 @@ class VoiceAssistant:
         self.listening = False
         
         # Simple console interface
-        print("="*50)
+        print("=" * 50)
         print("SKYDIVE-STYLE VOICE ASSISTANT")
-        print("="*50)
+        print("=" * 50)
         print("\nCommands:")
         print("  - 'Google Maps Cedar Rapids Airport'")
         print("  - 'YouTube Rick Roll'")
@@ -209,51 +327,52 @@ class VoiceAssistant:
         
     def process_command(self, command):
         """Process command with full feedback loop."""
-        print(f"\n[COMMAND] {command}")
-        
-        # OBSERVE
-        state = self.agent.observe()
-        print(f"[OBSERVE] Window: {state['window_title']}")
-        
-        # INTERPRET
-        plan = self.agent.interpret(command)
-        print(f"[PLAN] {len(plan)} steps planned")
-        
-        # EXECUTE with verification
-        results = self.agent.run_plan()
-        
-        # FINAL OBSERVE
-        final_state = self.agent.observe()
-        print(f"\n[FINAL] {final_state['window_title']}")
-        print("[COMPLETE]\n")
+        return self.agent.process_command(command)
+
 
 if __name__ == "__main__":
     assistant = VoiceAssistant()
     
-    if VOICE_AVAILABLE:
+    if VOICE_AVAILABLE and sr is not None:
         recognizer = sr.Recognizer()
         print("[VOICE] Listening... Say 'Voice off' to stop")
         
-        while True:
-            try:
-                with sr.Microphone() as source:
-                    recognizer.adjust_for_ambient_noise(source, duration=1)
-                    audio = recognizer.listen(source, timeout=5, phrase_time_limit=10)
-                    command = recognizer.recognize_google(audio)
-                    print(f"[VOICE] Heard: {command}")
-                    
-                    if 'voice off' in command.lower() or 'stop' in command.lower():
-                        print("[VOICE] Stopped")
-                        break
-                    
-                    assistant.process_command(command)
-                    
-            except Exception as e:
-                print(f"[ERROR] {e}")
+        try:
+            with sr.Microphone() as source:
+                recognizer.adjust_for_ambient_noise(source, duration=1)
+
+                while True:
+                    try:
+                        audio = recognizer.listen(
+                            source,
+                            timeout=5,
+                            phrase_time_limit=10,
+                        )
+                        command = recognizer.recognize_google(audio)
+                        print(f"[VOICE] Heard: {command}")
+                        
+                        if "voice off" in command.casefold() or "stop" in command.casefold():
+                            print("[VOICE] Stopped")
+                            break
+                        
+                        assistant.process_command(command)
+                        
+                    except sr.WaitTimeoutError:
+                        continue
+
+                    except sr.UnknownValueError:
+                        print("[VOICE] Could not understand audio")
+
+                    except sr.RequestError as exc:
+                        print(f"[VOICE] Speech error: {exc}")
+                        time.sleep(2)
+
+        except Exception as exc:
+            print(f"[VOICE] Microphone error: {exc}")
     else:
         print("Voice not available. Type commands:")
         while True:
             cmd = input("> ").strip()
-            if cmd.lower() == 'quit':
+            if cmd.lower() == "quit":
                 break
             assistant.process_command(cmd)
