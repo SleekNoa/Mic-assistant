@@ -181,6 +181,54 @@ class TestIntelligentAgentContext(unittest.TestCase):
         self.assertEqual(agent.context["last_action"], "volume_up")
 
 
+class TestNavigationUtils(unittest.TestCase):
+    """Test the new shared navigation_utils module."""
+    
+    def test_parse_navigation_command_valid(self):
+        """Test parsing valid navigation commands."""
+        from navigation_utils import parse_navigation_command
+        self.assertEqual(parse_navigation_command("go to youtube"), "youtube")
+        self.assertEqual(parse_navigation_command("open google maps"), "google maps")
+        self.assertEqual(parse_navigation_command("navigate to wikipedia"), "wikipedia")
+    
+    def test_parse_navigation_command_invalid(self):
+        """Test parsing non-navigation commands returns None."""
+        from navigation_utils import parse_navigation_command
+        self.assertIsNone(parse_navigation_command("hello world"))
+        self.assertIsNone(parse_navigation_command("scroll down"))
+    
+    def test_handle_navigate_youtube(self):
+        """Test handle_navigate for YouTube."""
+        from navigation_utils import handle_navigate
+        result = handle_navigate("go to youtube")
+        self.assertEqual(result, "Navigation requested: youtube.")
+    
+    def test_handle_navigate_google_maps(self):
+        """Test handle_navigate for Google Maps."""
+        from navigation_utils import handle_navigate
+        result = handle_navigate("open google maps")
+        self.assertEqual(result, "Navigation requested: google maps.")
+    
+    def test_handle_navigate_ms_paint(self):
+        """Test handle_navigate for MS Paint."""
+        from navigation_utils import handle_navigate
+        result = handle_navigate("open ms paint")
+        self.assertEqual(result, "Opened ms paint.")
+    
+    def test_handle_navigate_unknown(self):
+        """Test handle_navigate for unknown target."""
+        from navigation_utils import handle_navigate
+        result = handle_navigate("open unknownapp")
+        self.assertIn("don't recognize", result)
+    
+    def test_websites_dict_has_correct_urls(self):
+        """Test that websites dictionary has correct URLs."""
+        from navigation_utils import WEBSITES
+        self.assertEqual(WEBSITES["youtube"], "https://www.youtube.com")
+        self.assertEqual(WEBSITES["wikipedia"], "https://www.wikipedia.org")
+        self.assertEqual(WEBSITES["google maps"], "https://maps.google.com")
+
+
 class TestSkydiveAgentPlans(unittest.TestCase):
     """Test skydive_agent.py plan creation."""
     
