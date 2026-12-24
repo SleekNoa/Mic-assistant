@@ -1,92 +1,18 @@
 #!/usr/bin/env python3
-"""
-Shared navigation utilities for Mic-assistant.
-Provides consistent URL resolution and browser activation across all agents.
-"""
+"""Shared Windows application and browser navigation utilities."""
+
+import os
 import re
+import subprocess
 import time
+from urllib.parse import urlsplit
 
-# Try to import pyautogui (may not be available in all contexts)
-try:
-    import pyautogui
-    PYAUTOGUI_AVAILABLE = True
-except ImportError:
-    PYAUTOGUI_AVAILABLE = False
-
-# Try to import win32gui for window management
-try:
-    import win32gui
-    import win32con
-    WIN32_AVAILABLE = True
-except ImportError:
-    WIN32_AVAILABLE = False
-
-
-def get_title():
-    """Get the title of the currently active window."""
-    if not WIN32_AVAILABLE:
-        return ""
-    return win32gui.GetWindowText(win32gui.GetForegroundWindow()).encode('ascii', 'ignore').decode('ascii')
-
-
-def activate_edge():
-    """Activate Microsoft Edge browser window."""
-    if not WIN32_AVAILABLE:
-        return False
-    
-    def enum_callback(hwnd, hwnds):
-        if win32gui.IsWindowVisible(hwnd):
-            title = win32gui.GetWindowText(hwnd)
-            if 'edge' in title.lower():
-                hwnds.append(hwnd)
-    
-    hwnds = []
-    win32gui.EnumWindows(enum_callback, hwnds)
-    if hwnds:
-        win32gui.ShowWindow(hwnds[0], win32con.SW_RESTORE)
-        win32gui.SetForegroundWindow(hwnds[0])
-        return True
-    return False
-
-
-def activate_window(app_name):
-    """Activate any window by name."""
-    if not WIN32_AVAILABLE:
-        return False
-    
-    def enum_callback(hwnd, hwnds):
-        if win32gui.IsWindowVisible(hwnd):
-            title = win32gui.GetWindowText(hwnd)
-            if app_name.lower() in title.lower():
-                hwnds.append(hwnd)
-    
-    hwnds = []
-    win32gui.EnumWindows(enum_callback, hwnds)
-    if hwnds:
-        win32gui.ShowWindow(hwnds[0], win32con.SW_RESTORE)
-        win32gui.SetForegroundWindow(hwnds[0])
-        return True
-    return False
-
-
-# Centralized website and app definitions
-APPS = {
-    "ms paint": {"command": "mspaint", "shell": False},
-    "paint": {"command": "mspaint", "shell": False},
-    "notepad": {"command": "notepad", "shell": False},
-    "calculator": {"command": "calc", "shell": False},
-    "cmd": {"command": "cmd", "shell": False},
-    "command prompt": {"command": "cmd", "shell": False},
-    "terminal": {"command": "wt", "shell": False},
-    "file explorer": {"command": "explorer", "shell": False},
-    "control panel": {"command": "control", "shell": False},
-}
 
 WEBSITES = {
     "youtube": "https://www.youtube.com",
+    "google": "https://www.google.com",
     "google maps": "https://maps.google.com",
     "maps": "https://maps.google.com",
-    "google": "https://www.google.com",
     "wikipedia": "https://www.wikipedia.org",
     "amazon": "https://www.amazon.com",
     "instagram": "https://www.instagram.com",
@@ -100,131 +26,187 @@ WEBSITES = {
     "spotify": "https://open.spotify.com",
 }
 
+APPLICATIONS = {
+    "ms paint": "mspaint",
+    "paint": "mspaint",
+    "notepad": "notepad",
+    "calculator": "calc",
+    "cmd": "cmd",
+    "command prompt": "cmd",
+    "terminal": "wt",
+    "file explorer": "explorer",
+    "control panel": "control",
+}
 
-def parse_navigation_command(command):
+
+def get_pyautogui():
+    """Import PyAutoGUI only when desktop automation is needed."""
+    try:
+        import pyautogui
+        return pyautogui
+    except ImportError as exc:
+        raise RuntimeError(
+            "PyAutoGUI is unavailable. Install it with pip install pyautogui."
+        ) from exc
+
+
+def get_title():
+    """Return the foreground Windows window title."""
+    try:
+        import win32gui
+        hwnd = win32gui.GetForegroundWindow()
+        return win32gui.GetWindowText(hwnd)
+    except ImportError:
+        return ""
+    except Exception:
+        return ""
+
+
+def activate_window(name):
+    """Activate the first visible window whose title contains name."""
+    try:
+        import win32gui
+        import win32con
+    except ImportError:
+        return False
+
+    matches = []
+
+    def callback(hwnd, output):
+        if win32gui.IsWindowVisible(hwnd):
+            title = win32gui.GetWindowText(hwnd)
+            if name.casefold() in title.casefold():
+                output.append(hwnd)
+
+    try:
+        win32gui.EnumWindows(callback, matches)
+
+        if not matches:
+            return False
+
+        hwnd = matches[0]
+        win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+        win32gui.SetForegroundWindow(hwnd)
+        time.sleep(0.25)
+
+        return win32gui.GetForegroundWindow() == hwnd
+
+    except Exception:
+        return False
+
+
+def activate_edge():
+    """Activate an existing Microsoft Edge window."""
+    return activate_window("edge")
+
+
+def open_url(url, new_tab=True):
     """
-    Parse a navigation command and return the target.
-    Returns None if the command is not a navigation command.
-    
-    Examples:
-        "go to youtube" -> "youtube"
-        "open google maps" -> "google maps"
-        "navigate to wikipedia" -> "wikipedia"
-        "hello" -> None
+    Request navigation in Microsoft Edge.
+
+    Returns True when the navigation command was issued.
+    This does NOT prove the webpage finished loading.
     """
+    parsed = urlsplit(url)
+
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError(f"Invalid HTTP/HTTPS URL: {url}")
+
+    if activate_edge():
+        pyautogui = get_pyautogui()
+
+        if new_tab:
+            pyautogui.hotkey("ctrl", "t")
+            time.sleep(0.25)
+        else:
+            pyautogui.hotkey("ctrl", "l")
+
+        pyautogui.write(url, interval=0.005)
+        pyautogui.press("enter")
+        return True
+
+    # If Edge is not running, use its registered Windows URL protocol.
+    if not hasattr(os, "startfile"):
+        raise RuntimeError(
+            "Edge is not running and Windows URL launching is unavailable."
+        )
+
+    os.startfile("microsoft-edge:" + url)
+    return True
+
+
+def _clean_target(target):
+    target = target.strip()
+    target = re.sub(r"\s+please$", "", target, flags=re.IGNORECASE)
+    return target.strip(" .,!?")
+
+
+def _resolve_url(target):
+    """Resolve a known website or an explicitly supplied HTTP(S) URL."""
+
+    if target in WEBSITES:
+        return WEBSITES[target]
+
+    # Accept a complete, explicit URL.
+    if target.startswith(("http://", "https://")):
+        parsed = urlsplit(target)
+        if parsed.netloc:
+            return target
+        return None
+
+    # Accept a domain explicitly spoken by the user, e.g. example.org.
+    if re.fullmatch(
+        r"[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d{1,5})?(?:/[^\s]*)?",
+        target,
+        flags=re.IGNORECASE,
+    ):
+        return "https://" + target
+
+    return None
+
+
+def handle_navigate(command):
+    """
+    Handle explicit 'open', 'go to', and 'navigate to' commands.
+
+    Returns None when the input is not a navigation command.
+    """
+
     match = re.match(
-        r"^\s*(?:go to|open|navigate to)\s+(.+?)\s*$",
-        command.strip().lower()
+        r"^\s*(?:please\s+)?(?:go to|open|navigate to)\s+(.+?)\s*$",
+        command,
+        flags=re.IGNORECASE,
     )
-    
+
     if not match:
         return None
-    
-    return match.group(1).strip().rstrip(" .!?")
 
+    target = _clean_target(match.group(1)).casefold()
 
-def navigate_to_website(target, verify=False):
-    """
-    Navigate to a website using the centralized URL mapping.
-    
-    Args:
-        target: Website name (e.g., "youtube", "google maps")
-        verify: If True, returns dict with verification info
-    
-    Returns:
-        str or dict: Navigation result message or dict with details
-    """
-    import subprocess
-    
-    if target not in WEBSITES:
-        return None
-    
-    url = WEBSITES[target]
-    
-    if not PYAUTOGUI_AVAILABLE:
-        return {"error": "pyautogui not available"}
-    
-    try:
-        activated = activate_edge()
-        if not activated:
-            return {"warning": "Edge not found", "url": url}
-        
-        time.sleep(0.5)
-        pyautogui.hotkey("ctrl", "t")
-        time.sleep(0.3)
-        pyautogui.write(url, interval=0.01)
-        pyautogui.press("enter")
-        
-        if verify:
-            return {"status": "navigated", "url": url, "verified": activated}
-        return f"Navigation requested: {target}."
-        
-    except Exception as e:
-        return f"Could not navigate to {target}: {e}"
+    if not target:
+        return "Please specify an application or website."
 
+    # Applications first.
+    if target in APPLICATIONS:
+        try:
+            subprocess.Popen([APPLICATIONS[target]], shell=False)
+            return f"Launch requested: {target}."
+        except Exception as exc:
+            return f"Could not launch {target}: {exc}"
 
-def open_application(target, verify=False):
-    """
-    Open a Windows application.
-    
-    Args:
-        target: App name (e.g., "ms paint", "notepad")
-        verify: If True, returns dict with verification info
-    
-    Returns:
-        str or dict: Result message or dict with details
-    """
-    import subprocess
-    
-    if target not in APPS:
-        return None
-    
-    app_info = APPS[target]
-    
-    try:
-        subprocess.Popen([app_info["command"]], shell=app_info["shell"])
-        
-        if verify:
-            return {"status": "opened", "app": target}
-        return f"Opened {target}."
-        
-    except Exception as e:
-        return f"Could not open {target}: {e}"
+    url = _resolve_url(target)
 
+    if url:
+        try:
+            open_url(url)
+            return f"Navigation requested: {target}."
+        except Exception as exc:
+            return f"Could not navigate to {target}: {exc}"
 
-def handle_navigate(command, verify=False):
-    """
-    Unified navigation handler for all agents.
-    
-    This is the single source of truth for navigation commands.
-    All agents should delegate to this function.
-    
-    Args:
-        command: Natural language command (e.g., "go to youtube")
-        verify: If True, returns dict with verification info
-    
-    Returns:
-        str or dict: Result message or dict with details
-    """
-    target = parse_navigation_command(command)
-    
-    if target is None:
-        return None
-    
-    # Check applications first
-    app_result = open_application(target, verify=verify)
-    if app_result is not None:
-        return app_result
-    
-    # Check websites
-    web_result = navigate_to_website(target, verify=verify)
-    if web_result is not None:
-        return web_result
-    
     return (
         f"I don't recognize '{target}'. "
-        "Try YouTube, Google, Google Maps, Wikipedia, "
-        "Amazon, GitHub, MS Paint, or Notepad."
+        "Try YouTube, Google Maps, Wikipedia, Amazon, GitHub, "
+        "Paint, Notepad, or a complete website address."
     )
 
 
