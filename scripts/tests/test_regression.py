@@ -481,5 +481,70 @@ class TestVoiceCommandRouter(unittest.TestCase):
         self.assertEqual(result["mode"], "dictation")
 
 
+class TestSafetyModule(unittest.TestCase):
+    """Test safety module for permissions and audit logging."""
+
+    def test_get_permission_level_safe(self):
+        """Test safe actions have correct permission level."""
+        from safety_module import get_permission_level
+        self.assertEqual(get_permission_level("navigate"), "safe")
+        self.assertEqual(get_permission_level("volume_up"), "safe")
+        self.assertEqual(get_permission_level("scroll"), "safe")
+
+    def test_get_permission_level_confirm(self):
+        """Test confirm actions have correct permission level."""
+        from safety_module import get_permission_level
+        self.assertEqual(get_permission_level("click"), "confirm")
+        self.assertEqual(get_permission_level("type"), "confirm")
+
+    def test_get_permission_level_high_risk(self):
+        """Test high-risk actions have correct permission level."""
+        from safety_module import get_permission_level
+        self.assertEqual(get_permission_level("map_zoom"), "high_risk")
+        self.assertEqual(get_permission_level("purchase"), "high_risk")
+
+    def test_authorize_safe_action(self):
+        """Test safe actions are authorized."""
+        from safety_module import authorize_action
+        result = authorize_action("navigate")
+        self.assertEqual(result["status"], "authorized")
+
+    def test_authorize_confirm_action(self):
+        """Test confirm actions require confirmation."""
+        from safety_module import authorize_action
+        result = authorize_action("click")
+        self.assertEqual(result["status"], "confirm_required")
+
+    def test_authorize_high_risk_action(self):
+        """Test high-risk actions require confirmation."""
+        from safety_module import authorize_action
+        result = authorize_action("purchase")
+        self.assertEqual(result["status"], "confirm_required")
+
+    def test_emergency_stop(self):
+        """Test emergency stop functionality."""
+        from safety_module import (
+            trigger_emergency_stop,
+            check_emergency_stop,
+            reset_emergency_stop,
+        )
+        reset_emergency_stop()
+        self.assertFalse(check_emergency_stop())
+        trigger_emergency_stop()
+        self.assertTrue(check_emergency_stop())
+        reset_emergency_stop()
+        self.assertFalse(check_emergency_stop())
+
+    def test_log_action(self):
+        """Test action logging."""
+        from safety_module import log_action, get_audit_log, clear_audit_log
+        clear_audit_log()
+        entry = log_action("test_action", {"detail": "value"})
+        self.assertEqual(entry["action"], "test_action")
+        self.assertIn("timestamp", entry)
+        log = get_audit_log(10)
+        self.assertGreater(len(log), 0)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1,0 +1,9 @@
+[
+  {
+    "timestamp": "2026-12-24T13:24:28.926645",
+    "action": "test_action",
+    "details": {
+      "detail": "value"
+    }
+  }
+]
