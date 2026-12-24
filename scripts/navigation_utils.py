@@ -5,7 +5,7 @@ import os
 import re
 import subprocess
 import time
-from urllib.parse import urlsplit
+from urllib.parse import quote_plus, urlsplit
 
 
 WEBSITES = {
@@ -24,6 +24,15 @@ WEBSITES = {
     "reddit": "https://www.reddit.com",
     "netflix": "https://www.netflix.com",
     "spotify": "https://open.spotify.com",
+}
+
+# YouTube channel patterns (common creator names)
+YOUTUBE_CHANNELS = {
+    "ishowspeed": "https://www.youtube.com/@ishowspeed",
+    "mrbeast": "https://www.youtube.com/@MrBeast",
+    "pewdiepie": "https://www.youtube.com/@pewdiepie",
+    "tseries": "https://www.youtube.com/@tseries",
+    "setindia": "https://www.youtube.com/@SETIndia",
 }
 
 APPLICATIONS = {
@@ -163,6 +172,124 @@ def _resolve_url(target):
         return "https://" + target
 
     return None
+
+
+def parse_youtube_intent(command):
+    """
+    Parse YouTube navigation intents from commands.
+
+    Recognizes patterns like:
+    - "go to youtube" -> None (let handle_navigate handle it)
+    - "go to ishowspeed youtube" -> channel for iShowSpeed
+    - "search youtube for mrbeast" -> search for mrbeast
+    - "youtube rick roll" -> search for rick roll
+
+    Returns dict with intent info or None if not a YouTube search/channel command.
+    """
+    cmd = command.casefold().strip()
+
+    # Check if this is a YouTube-related command
+    if "youtube" not in cmd:
+        return None
+
+    # Simple case: just "youtube" or "go to youtube" -> None (let handle_navigate handle it)
+    if re.match(r"^(?:go to|open|navigate to)?\s*youtube\s*$", cmd):
+        return None
+
+    # Pattern: "[term] on youtube" -> search
+    on_youtube_match = re.search(
+        r"([a-z0-9_\s]+?)\s+on\s+youtube",
+        cmd,
+        flags=re.IGNORECASE
+    )
+    if on_youtube_match:
+        term = on_youtube_match.group(1).strip()
+        if term:
+            return {
+                "intent": "youtube_search",
+                "target": term,
+                "url": f"https://www.youtube.com/results?search_query={quote_plus(term)}",
+            }
+
+    # Pattern: "youtube [term]" -> search (youtube first)
+    youtube_first_match = re.search(
+        r"^youtube\s+(.+?)(?:\s*$|\s*\b(?:channel|videos)\b)",
+        cmd,
+        flags=re.IGNORECASE
+    )
+    if youtube_first_match:
+        term = youtube_first_match.group(1).strip()
+        if term:
+            return {
+                "intent": "youtube_search",
+                "target": term,
+                "url": f"https://www.youtube.com/results?search_query={quote_plus(term)}",
+            }
+
+    # Pattern: "[term] youtube" -> search (term first)
+    # Example: "ishowspeed youtube", "mrbeast youtube channel"
+    term_before_match = re.search(
+        r"^(.+?)\s+youtube(?:\s+channel|\s+videos)?$",
+        cmd,
+        flags=re.IGNORECASE
+    )
+    if term_before_match:
+        term = term_before_match.group(1).strip()
+        term = re.sub(r"^(?:go to|open|navigate to|the)\s+", "", term, flags=re.IGNORECASE)
+        term = term.strip()
+        # If term is empty or just "youtube", return None
+        if not term or term == "youtube":
+            return None
+        # Check if it's a known channel
+        if term in YOUTUBE_CHANNELS:
+            return {
+                "intent": "youtube_channel",
+                "target": term,
+                "url": YOUTUBE_CHANNELS[term],
+            }
+        return {
+            "intent": "youtube_search",
+            "target": term,
+            "url": f"https://www.youtube.com/results?search_query={quote_plus(term)}",
+        }
+
+    # Pattern: "search youtube for [term]" -> search
+    search_for_match = re.search(
+        r"search\s+youtube\s+for\s+(.+?)(?:\s*$|\s*\b(?:channel|videos)\b)",
+        cmd,
+        flags=re.IGNORECASE
+    )
+    if search_for_match:
+        term = search_for_match.group(1).strip()
+        if term:
+            return {
+                "intent": "youtube_search",
+                "target": term,
+                "url": f"https://www.youtube.com/results?search_query={quote_plus(term)}",
+            }
+
+    return None
+
+
+def handle_youtube_intent(command):
+    """
+    Handle YouTube navigation intents.
+
+    Returns a result string or None if not a YouTube command.
+    """
+    intent = parse_youtube_intent(command)
+
+    if intent is None:
+        return None
+
+    try:
+        open_url(intent["url"])
+        if intent["intent"] == "youtube_channel":
+            return f"YouTube channel requested: {intent['target']}."
+        else:
+            return f"YouTube search requested: {intent['target']}."
+    except Exception as exc:
+        return f"Could not navigate to YouTube: {exc}"
 
 
 def handle_navigate(command):

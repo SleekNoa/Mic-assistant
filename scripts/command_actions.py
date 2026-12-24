@@ -6,12 +6,14 @@ from urllib.parse import quote_plus
 try:
     from navigation_utils import (
         handle_navigate,
+        handle_youtube_intent,
         open_url,
         get_pyautogui,
     )
 except ImportError:
     from .navigation_utils import (
         handle_navigate,
+        handle_youtube_intent,
         open_url,
         get_pyautogui,
     )
@@ -27,14 +29,10 @@ def execute_desktop_action(command):
 
     cmd = command.casefold().strip()
 
-    # YouTube search.
-    if "youtube" in cmd and "rick roll" in cmd:
-        url = (
-            "https://www.youtube.com/results?search_query="
-            + quote_plus("rick roll")
-        )
-        open_url(url)
-        return "YouTube Rick Roll search requested."
+    # YouTube search/channel intent (handles various YouTube commands)
+    youtube_result = handle_youtube_intent(command)
+    if youtube_result is not None:
+        return youtube_result
 
     # Google Maps search.
     if "maps" in cmd and (

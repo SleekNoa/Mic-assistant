@@ -376,6 +376,44 @@ class TestAutomationModules(unittest.TestCase):
         self.assertEqual(window["status"], "success")
         self.assertIn("title", window)
 
+    def test_youtube_intent_go_to_youtube(self):
+        """Test 'go to youtube' returns None (handled by handle_navigate)."""
+        from navigation_utils import parse_youtube_intent
+        result = parse_youtube_intent("go to youtube")
+        self.assertIsNone(result)
+
+    def test_youtube_intent_youtube_rick_roll(self):
+        """Test 'youtube rick roll' triggers search."""
+        from navigation_utils import parse_youtube_intent
+        result = parse_youtube_intent("youtube rick roll")
+        self.assertIsNotNone(result)
+        self.assertEqual(result["intent"], "youtube_search")
+        self.assertEqual(result["target"], "rick roll")
+
+    def test_youtube_intent_ishowspeed_youtube(self):
+        """Test 'go to ishowspeed youtube' triggers channel."""
+        from navigation_utils import parse_youtube_intent
+        result = parse_youtube_intent("go to ishowspeed youtube")
+        self.assertIsNotNone(result)
+        self.assertEqual(result["intent"], "youtube_channel")
+        self.assertEqual(result["target"], "ishowspeed")
+
+    def test_youtube_intent_search_youtube_for_mrbeast(self):
+        """Test 'search youtube for mrbeast' triggers search."""
+        from navigation_utils import parse_youtube_intent
+        result = parse_youtube_intent("search youtube for mrbeast")
+        self.assertIsNotNone(result)
+        self.assertEqual(result["intent"], "youtube_search")
+        self.assertEqual(result["target"], "mrbeast")
+
+    def test_youtube_intent_rick_roll_on_youtube(self):
+        """Test 'rick roll on youtube' triggers search."""
+        from navigation_utils import parse_youtube_intent
+        result = parse_youtube_intent("rick roll on youtube")
+        self.assertIsNotNone(result)
+        self.assertEqual(result["intent"], "youtube_search")
+        self.assertEqual(result["target"], "rick roll")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
