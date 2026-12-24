@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""
+Baseline regression tests for Mic-assistant.
+Tests command interpretation and routing without executing actual actions.
+"""
+import unittest
+import sys
+import os
+
+# Add scripts directory to path
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'scripts'))
+
+class TestUniversalAgentNavigation(unittest.TestCase):
+    """Test universal_agent.py handle_navigate function."""
+    
+    def test_go_to_youtube(self):
+        """Test 'go to youtube' returns correct navigation result."""
+        from universal_agent import handle_navigate
+        result = handle_navigate("go to youtube")
+        self.assertEqual(result, "Navigation requested: youtube.")
+    
+    def test_open_google(self):
+        """Test 'open google' returns correct navigation result."""
+        from universal_agent import handle_navigate
+        result = handle_navigate("open google")
+        self.assertEqual(result, "Navigation requested: google.")
+    
+    def test_navigate_to_google_maps(self):
+        """Test 'navigate to google maps' returns correct navigation result."""
+        from universal_agent import handle_navigate
+        result = handle_navigate("navigate to google maps")
+        self.assertEqual(result, "Navigation requested: google maps.")
+    
+    def test_go_to_wikipedia(self):
+        """Test 'go to wikipedia' returns correct navigation result."""
+        from universal_agent import handle_navigate
+        result = handle_navigate("go to wikipedia")
+        self.assertEqual(result, "Navigation requested: wikipedia.")
+    
+    def test_open_amazon(self):
+        """Test 'open amazon' returns correct navigation result."""
+        from universal_agent import handle_navigate
+        result = handle_navigate("open amazon")
+        self.assertEqual(result, "Navigation requested: amazon.")
+    
+    def test_open_ms_paint(self):
+        """Test 'open ms paint' returns correct app result."""
+        from universal_agent import handle_navigate
+        result = handle_navigate("open ms paint")
+        self.assertEqual(result, "Opened ms paint.")
+    
+    def test_go_to_paint(self):
+        """Test 'go to paint' returns correct app result."""
+        from universal_agent import handle_navigate
+        result = handle_navigate("go to paint")
+        self.assertEqual(result, "Opened paint.")
+    
+    def test_open_notepad(self):
+        """Test 'open notepad' returns correct app result."""
+        from universal_agent import handle_navigate
+        result = handle_navigate("open notepad")
+        self.assertEqual(result, "Opened notepad.")
+    
+    def test_open_calculator(self):
+        """Test 'open calculator' returns correct app result."""
+        from universal_agent import handle_navigate
+        result = handle_navigate("open calculator")
+        self.assertEqual(result, "Opened calculator.")
+    
+    def test_unknown_application(self):
+        """Test unknown application returns clarification message."""
+        from universal_agent import handle_navigate
+        result = handle_navigate("open unknownapplication")
+        self.assertIn("don't recognize", result)
+    
+    def test_non_navigation_command(self):
+        """Test non-navigation command returns None."""
+        from universal_agent import handle_navigate
+        result = handle_navigate("hello world")
+        self.assertIsNone(result)
+    
+    def test_exact_matching_not_substring(self):
+        """Test that 'google maps' matches exactly, not just 'google'."""
+        from universal_agent import handle_navigate
+        result = handle_navigate("go to google maps")
+        self.assertEqual(result, "Navigation requested: google maps.")
+        # Should NOT match just 'google' first
+
+
+class TestVoiceChatBubbleSpecialized(unittest.TestCase):
+    """Test voice_chat_bubble.py specialized handlers."""
+    
+    def test_rick_roll_youtube_routing(self):
+        """Test 'rick roll on youtube' triggers YouTube search."""
+        from voice_chat_bubble import execute_mouse_keyboard_command
+        result = execute_mouse_keyboard_command("rick roll on youtube")
+        self.assertIn("YouTube search results", result)
+    
+    def test_amazon_mouse_routing(self):
+        """Test 'amazon wireless mouse' triggers Amazon search."""
+        from voice_chat_bubble import execute_mouse_keyboard_command
+        result = execute_mouse_keyboard_command("search for wireless mouse on amazon")
+        self.assertIn("Amazon wireless mouse search", result)
+    
+    def test_wikipedia_ada_lovelace_routing(self):
+        """Test 'wikipedia ada lovelace' triggers Wikipedia search."""
+        from voice_chat_bubble import execute_mouse_keyboard_command
+        result = execute_mouse_keyboard_command("search ada lovelace on wikipedia")
+        self.assertIn("Wikipedia Ada Lovelace search", result)
+    
+    def test_where_is_my_mouse(self):
+        """Test 'where is my mouse' reports position."""
+        from voice_chat_bubble import execute_mouse_keyboard_command
+        result = execute_mouse_keyboard_command("where is my mouse")
+        self.assertIn("Mouse at X:", result)
+    
+    def test_where_can_i_find_python_no_false_trigger(self):
+        """Test 'where can I find python' does NOT trigger mouse position."""
+        from voice_chat_bubble import execute_mouse_keyboard_command
+        result = execute_mouse_keyboard_command("where can I find python")
+        self.assertNotIn("Mouse at X:", result)
+    
+    def test_volume_up(self):
+        """Test 'volume up' triggers volume control."""
+        from voice_chat_bubble import execute_mouse_keyboard_command
+        result = execute_mouse_keyboard_command("volume up")
+        self.assertIn("Volume increased", result)
+    
+    def test_volume_down(self):
+        """Test 'volume down' triggers volume control."""
+        from voice_chat_bubble import execute_mouse_keyboard_command
+        result = execute_mouse_keyboard_command("volume down")
+        self.assertIn("Volume decreased", result)
+
+
+class TestIntelligentAgentContext(unittest.TestCase):
+    """Test intelligent_agent.py context handling."""
+    
+    def test_navigation_updates_context(self):
+        """Test navigation updates context correctly."""
+        from intelligent_agent import IntelligentAgent
+        agent = IntelligentAgent()
+        result = agent.interpret("go to youtube")
+        self.assertEqual(agent.context["last_action"], "navigate_youtube")
+        self.assertEqual(agent.context["current_app"], "youtube")
+    
+    def test_app_open_updates_context(self):
+        """Test app opening updates context correctly."""
+        from intelligent_agent import IntelligentAgent
+        agent = IntelligentAgent()
+        result = agent.interpret("open ms paint")
+        self.assertEqual(agent.context["last_action"], "open_ms paint")
+        self.assertEqual(agent.context["current_app"], "ms paint")
+    
+    def test_scroll_updates_context(self):
+        """Test scroll updates context correctly."""
+        from intelligent_agent import IntelligentAgent
+        agent = IntelligentAgent()
+        result = agent.interpret("scroll down")
+        self.assertEqual(agent.context["last_action"], "scroll_down")
+    
+    def test_click_updates_context(self):
+        """Test click updates context correctly."""
+        from intelligent_agent import IntelligentAgent
+        agent = IntelligentAgent()
+        result = agent.interpret("click")
+        self.assertEqual(agent.context["last_action"], "click")
+    
+    def test_type_updates_context(self):
+        """Test type updates context correctly."""
+        from intelligent_agent import IntelligentAgent
+        agent = IntelligentAgent()
+        result = agent.interpret("type hello")
+        self.assertEqual(agent.context["last_action"], "typing")
+    
+    def test_volume_updates_context(self):
+        """Test volume updates context correctly."""
+        from intelligent_agent import IntelligentAgent
+        agent = IntelligentAgent()
+        result = agent.interpret("volume up")
+        self.assertEqual(agent.context["last_action"], "volume_up")
+
+
+class TestSkydiveAgentPlans(unittest.TestCase):
+    """Test skydive_agent.py plan creation."""
+    
+    def test_youtube_rick_roll_plan(self):
+        """Test YouTube Rick Roll creates correct plan."""
+        from skydive_agent import SkydiveAgent
+        agent = SkydiveAgent()
+        plan = agent.interpret("YouTube Rick Roll")
+        self.assertEqual(len(plan), 8)
+        self.assertEqual(plan[0]["action"], "activate_edge")
+        self.assertEqual(plan[2]["action"], "navigate")
+        self.assertIn("youtube.com", plan[2]["params"]["url"])
+    
+    def test_google_maps_plan(self):
+        """Test Google Maps Cedar Rapids creates correct plan."""
+        from skydive_agent import SkydiveAgent
+        agent = SkydiveAgent()
+        plan = agent.interpret("Google Maps Cedar Rapids Airport")
+        self.assertEqual(len(plan), 10)
+        self.assertEqual(plan[0]["action"], "activate_edge")
+        self.assertEqual(plan[2]["action"], "navigate")
+        self.assertIn("google.com/maps", plan[2]["params"]["url"])
+    
+    def test_wikipedia_plan(self):
+        """Test Wikipedia Ada Lovelace creates correct plan."""
+        from skydive_agent import SkydiveAgent
+        agent = SkydiveAgent()
+        plan = agent.interpret("Wikipedia Ada Lovelace")
+        self.assertEqual(len(plan), 11)  # Actual plan length
+        self.assertEqual(plan[0]["action"], "activate_edge")
+        self.assertEqual(plan[2]["action"], "navigate")
+        self.assertIn("wikipedia.org", plan[2]["params"]["url"])
+
+
+class TestVoiceControlCommands(unittest.TestCase):
+    """Test voice_control.py command matching."""
+    
+    def test_youtube_rick_roll_matches(self):
+        """Test YouTube Rick Roll triggers command."""
+        from voice_control import execute_command
+        result = execute_command("Open YouTube Rick Roll")
+        self.assertTrue(result)
+    
+    def test_google_maps_matches(self):
+        """Test Google Maps triggers command."""
+        from voice_control import execute_command
+        result = execute_command("Open Google Maps Cedar Rapids Airport")
+        self.assertTrue(result)
+    
+    def test_wikipedia_matches(self):
+        """Test Wikipedia triggers command."""
+        from voice_control import execute_command
+        result = execute_command("Open Wikipedia Ada Lovelace")
+        self.assertTrue(result)
+    
+    def test_amazon_mouse_matches(self):
+        """Test Amazon mouse search triggers command."""
+        from voice_control import execute_command
+        result = execute_command("Amazon wireless mouse")
+        self.assertTrue(result)
+    
+    def test_volume_up_matches(self):
+        """Test volume up triggers command."""
+        from voice_control import execute_command
+        result = execute_command("Volume up")
+        self.assertTrue(result)
+    
+    def test_volume_down_matches(self):
+        """Test volume down triggers command."""
+        from voice_control import execute_command
+        result = execute_command("Volume down")
+        self.assertTrue(result)
+    
+    def test_mouse_position_matches(self):
+        """Test mouse position triggers command."""
+        from voice_control import execute_command
+        result = execute_command("Where is mouse")
+        self.assertTrue(result)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
