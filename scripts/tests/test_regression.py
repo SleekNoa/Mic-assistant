@@ -257,6 +257,27 @@ class TestSkydiveAgentPlans(unittest.TestCase):
         self.assertEqual(plan[1]["action"], "navigate")
         self.assertIn("wikipedia.org", plan[1]["params"]["url"])
 
+    def test_youtube_channel_plan(self):
+        """Test iShowSpeed YouTube channel creates correct plan."""
+        from skydive_agent import SkydiveAgent
+        agent = SkydiveAgent()
+        plan = agent.interpret("go to ishowspeed youtube")
+        self.assertGreater(len(plan), 0)
+        self.assertEqual(plan[0]["action"], "activate_edge")
+        self.assertEqual(plan[1]["action"], "navigate")
+        self.assertIn("youtube.com/@ishowspeed", plan[1]["params"]["url"])
+
+    def test_youtube_search_for_mrbeast_plan(self):
+        """Test 'search youtube for mrbeast' creates correct plan."""
+        from skydive_agent import SkydiveAgent
+        agent = SkydiveAgent()
+        plan = agent.interpret("search youtube for mrbeast")
+        self.assertGreater(len(plan), 0)
+        self.assertEqual(plan[0]["action"], "activate_edge")
+        self.assertEqual(plan[1]["action"], "navigate")
+        self.assertIn("youtube.com/results", plan[1]["params"]["url"])
+        self.assertIn("mrbeast", plan[1]["params"]["url"])
+
 
 class TestVoiceControlCommands(unittest.TestCase):
     """Test voice_control.py command matching."""

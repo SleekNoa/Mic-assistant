@@ -7,6 +7,7 @@ import time
 import threading
 import queue
 import sys
+import re
 
 try:
     import pyautogui
@@ -26,6 +27,8 @@ try:
         get_title,
         open_url,
         handle_navigate,
+        parse_youtube_intent,
+        handle_youtube_intent,
     )
 except ImportError:
     from .navigation_utils import (
@@ -33,12 +36,23 @@ except ImportError:
         get_title,
         open_url,
         handle_navigate,
+        parse_youtube_intent,
+        handle_youtube_intent,
     )
 
 try:
     from command_actions import execute_desktop_action
 except ImportError:
     from .command_actions import execute_desktop_action
+
+try:
+    from automation.screen_observer import ScreenObserver
+    from automation.mouse_controller import MouseController
+    from automation.keyboard_controller import KeyboardController
+except ImportError:
+    from .automation.screen_observer import ScreenObserver
+    from .automation.mouse_controller import MouseController
+    from .automation.keyboard_controller import KeyboardController
 
 
 class SkydiveAgent:
@@ -47,41 +61,59 @@ class SkydiveAgent:
         self.goal = None
         self.plan = []
         self.step = 0
-        
+        self.task_id = None
+        self.mouse = MouseController()
+        self.keyboard = KeyboardController()
+        self.observer = ScreenObserver()
+
     def observe(self):
-        """OBSERVE: Get current screen state."""
+        """OBSERVE: Get current screen state with detailed information."""
         title = get_title()
-        mouse_pos = pyautogui.position() if pyautogui else (0, 0)
-        screen_size = pyautogui.size() if pyautogui else (1920, 1200)
-        
+        mouse_pos = self.mouse.get_position() if pyautogui else (0, 0)
+        screen_size = self.observer.get_screen_size()
+
         self.current_state = {
             "window_title": title,
             "mouse_x": mouse_pos[0] if isinstance(mouse_pos, tuple) else mouse_pos.x,
             "mouse_y": mouse_pos[1] if isinstance(mouse_pos, tuple) else mouse_pos.y,
-            "screen_width": screen_size[0] if isinstance(screen_size, tuple) else screen_size.width,
-            "screen_height": screen_size[1] if isinstance(screen_size, tuple) else screen_size.height,
+            "screen_width": screen_size[0],
+            "screen_height": screen_size[1],
             "is_edge": "edge" in title.lower(),
             "is_youtube": "youtube" in title.lower(),
             "is_maps": "maps" in title.lower(),
-            "is_wikipedia": "wikipedia" in title.lower()
+            "is_wikipedia": "wikipedia" in title.lower(),
+            "timestamp": time.time(),
         }
         return self.current_state
-    
+
     def interpret(self, goal):
         """Interpret a goal and construct a supported execution plan."""
-
         from urllib.parse import quote_plus
 
-        self.goal = goal.strip().casefold()
+        self.goal = goal.strip()
         self.plan = []
         self.step = 0
 
         if not self.goal:
             return []
 
+        goal_lower = self.goal.casefold()
+
+        # Check for YouTube intent first
+        youtube_intent = parse_youtube_intent(self.goal)
+        if youtube_intent is not None:
+            url = youtube_intent["url"]
+            self.plan = [
+                {"action": "activate_edge", "params": {}},
+                {"action": "navigate", "params": {"url": url}},
+                {"action": "wait", "params": {"seconds": 4}},
+                {"action": "verify", "params": {"expected": youtube_intent["target"]}},
+            ]
+            return self.plan
+
         # Google Maps: Cedar Rapids Airport.
-        if "maps" in self.goal and (
-            "cedar rapids" in self.goal or "airport" in self.goal
+        if "maps" in goal_lower and (
+            "cedar rapids" in goal_lower or "airport" in goal_lower
         ):
             url = (
                 "https://www.google.com/maps/search/?api=1&query="
@@ -95,22 +127,8 @@ class SkydiveAgent:
                 {"action": "verify", "params": {"expected": "maps"}},
             ]
 
-        # YouTube: Rick Roll.
-        elif "youtube" in self.goal and "rick roll" in self.goal:
-            url = (
-                "https://www.youtube.com/results?search_query="
-                + quote_plus("rick roll")
-            )
-
-            self.plan = [
-                {"action": "activate_edge", "params": {}},
-                {"action": "navigate", "params": {"url": url}},
-                {"action": "wait", "params": {"seconds": 4}},
-                {"action": "verify", "params": {"expected": "youtube"}},
-            ]
-
         # Wikipedia: Ada Lovelace.
-        elif "wikipedia" in self.goal and "ada lovelace" in self.goal:
+        elif "wikipedia" in goal_lower and "ada lovelace" in goal_lower:
             url = (
                 "https://en.wikipedia.org/wiki/Special:Search?search="
                 + quote_plus("Ada Lovelace")
@@ -124,13 +142,13 @@ class SkydiveAgent:
             ]
 
         # Generic navigation.
-        elif self.goal.startswith(("open ", "go to ", "navigate to ")):
+        elif goal_lower.startswith(("open ", "go to ", "navigate to ")):
             self.plan = [
-                {"action": "navigate_command", "params": {"command": goal}},
+                {"action": "navigate_command", "params": {"command": self.goal}},
             ]
 
         return self.plan
-    
+
     def execute_step(self, step):
         """Execute one planned action with error reporting."""
 
@@ -174,7 +192,7 @@ class SkydiveAgent:
             elif action == "click":
                 x = int(params["x"])
                 y = int(params["y"])
-                width, height = pyautogui.size() if pyautogui else (1920, 1200)
+                width, height = self.observer.get_screen_size()
 
                 if not (0 <= x < width and 0 <= y < height):
                     return "ERROR: Click coordinates outside screen bounds"
@@ -197,7 +215,7 @@ class SkydiveAgent:
             elif action == "map_zoom":
                 if pyautogui is None:
                     return "ERROR: PyAutoGUI unavailable"
-                width, height = pyautogui.size()
+                width, height = self.observer.get_screen_size()
                 times = max(0, min(int(params["times"]), 10))
 
                 # Approximate relative location of the Maps zoom control.
@@ -236,7 +254,7 @@ class SkydiveAgent:
 
         except Exception as exc:
             return f"ERROR: {type(exc).__name__}: {exc}"
-    
+
     def run_plan(self):
         """Execute the plan and stop when a step fails."""
 
@@ -264,7 +282,7 @@ class SkydiveAgent:
                 break
 
         return results
-    
+
     def process_command(self, command):
         """Process a command through the Skydive feedback loop."""
 
@@ -314,7 +332,7 @@ class VoiceAssistant:
     def __init__(self):
         self.agent = SkydiveAgent()
         self.listening = False
-        
+
         # Simple console interface
         print("=" * 50)
         print("SKYDIVE-STYLE VOICE ASSISTANT")
@@ -322,9 +340,10 @@ class VoiceAssistant:
         print("\nCommands:")
         print("  - 'Google Maps Cedar Rapids Airport'")
         print("  - 'YouTube Rick Roll'")
+        print("  - 'go to ishowspeed youtube'")
         print("  - 'Wikipedia Ada Lovelace'")
         print("  - 'Voice off' to stop\n")
-        
+
     def process_command(self, command):
         """Process command with full feedback loop."""
         return self.agent.process_command(command)
@@ -332,11 +351,11 @@ class VoiceAssistant:
 
 if __name__ == "__main__":
     assistant = VoiceAssistant()
-    
+
     if VOICE_AVAILABLE and sr is not None:
         recognizer = sr.Recognizer()
         print("[VOICE] Listening... Say 'Voice off' to stop")
-        
+
         try:
             with sr.Microphone() as source:
                 recognizer.adjust_for_ambient_noise(source, duration=1)
@@ -350,13 +369,13 @@ if __name__ == "__main__":
                         )
                         command = recognizer.recognize_google(audio)
                         print(f"[VOICE] Heard: {command}")
-                        
+
                         if "voice off" in command.casefold() or "stop" in command.casefold():
                             print("[VOICE] Stopped")
                             break
-                        
+
                         assistant.process_command(command)
-                        
+
                     except sr.WaitTimeoutError:
                         continue
 
